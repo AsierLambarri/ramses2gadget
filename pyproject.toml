@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ramses-to-gadget4"
+version = "0.1.0"
+description = "Convert full-box cosmological RAMSES snapshots into GADGET-4 HDF5 (SnapFormat=3) files using yt."
+requires-python = ">=3.12"
+authors = [{ name = "Asier" }]
+dependencies = [
+    "numpy",
+    "h5py",
+    "yt>=4.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+ramses-to-gadget4 = "ramses_to_gadget4.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
