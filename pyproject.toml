@@ -10,6 +10,8 @@ requires-python = ">=3.12"
 authors = [{ name = "Asier" }]
 dependencies = [
     "numpy",
+    "scipy",
+    "f90nml",
     "h5py",
     "yt>=4.4",
 ]

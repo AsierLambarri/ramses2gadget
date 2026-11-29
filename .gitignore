@@ -10,9 +10,11 @@ dist/
 .ruff_cache/
 .mypy_cache/
 
-# Converted snapshots & temporary outputs
+# Converted snapshots, yt caches & temporary outputs
 *.hdf5
 *.h5
+*.ewah
+*.png
 *.tmp
 slurm-*.out
 slurm-*.err
