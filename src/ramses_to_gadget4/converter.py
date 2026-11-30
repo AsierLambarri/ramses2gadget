@@ -267,7 +267,7 @@ def convert_loaded_dataset(
                     _write(groups[ptype], "RefinementLevel", raw_levels[mask])
                 del raw_levels
 
-            # 4d. Coordinates (full periodic box [0, BoxSize), no axis swap).
+            # 4d. Coordinates (always float64; full periodic box [0, BoxSize), no axis swap).
             pos_all = np.empty((n_total_io, 3), dtype=np.float64)
             for i, ax in enumerate("xyz"):
                 pos_all[:, i] = np.asarray(
@@ -276,12 +276,12 @@ def convert_loaded_dataset(
                 )
             for ptype, mask in active_specs:
                 coords = wrap_periodic_coordinates(
-                    pos_all[mask], box_size=box_size, out_dtype=out_dtype
+                    pos_all[mask], box_size=box_size, out_dtype=np.float64
                 )
                 _write(groups[ptype], "Coordinates", coords, spec_key="Coordinates")
             del pos_all
 
-            # 4e. Velocities (u = v_pec / sqrt(a) for cosmological runs).
+            # 4e. Velocities (always float64; u = v_pec / sqrt(a) for cosmological runs).
             vel_all = np.empty((n_total_io, 3), dtype=np.float64)
             for i, ax in enumerate("xyz"):
                 vel_all[:, i] = np.asarray(
@@ -294,7 +294,7 @@ def convert_loaded_dataset(
                     a=cosmo.a,
                     is_cosmo=cosmo.is_cosmo,
                     units=units,
-                    out_dtype=out_dtype,
+                    out_dtype=np.float64,
                 )
                 _write(groups[ptype], "Velocities", vels, spec_key="Velocities")
             del vel_all

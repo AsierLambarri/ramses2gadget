@@ -44,7 +44,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--double-precision",
         action="store_true",
-        help="Write float64 particle datasets (GADGET-4 default is float32).",
+        help=(
+            "Write float64 for all float particle datasets "
+            "(Coordinates and Velocities are always float64; others default to float32)."
+        ),
     )
     parser.add_argument(
         "--compression",

@@ -280,11 +280,21 @@ def test_vintergatan_full_pipeline_and_yt_roundtrip(tmp_path):
         assert mtab[2] == 0.0 and "Masses" in hf["PartType2"]
         assert mtab[4] == 0.0 and "Masses" in hf["PartType4"]
 
-        # Default precision is float32; DM IDs verbatim, stars shifted unconditionally by max(DM).
-        assert hf["PartType1/Coordinates"].dtype == np.float32
+        # Coordinates & Velocities are always float64; other float fields default to float32.
+        assert hf["PartType1/Coordinates"].dtype == np.float64
+        assert hf["PartType1/Velocities"].dtype == np.float64
+        assert hf["PartType4/Coordinates"].dtype == np.float64
+        assert hf["PartType4/Velocities"].dtype == np.float64
+        assert hf["PartType2/Masses"].dtype == np.float32
+        assert hf["PartType4/Masses"].dtype == np.float32
+        assert hf["PartType1/Potential"].dtype == np.float32
         assert hf["Header"].attrs["Flag_DoublePrecision"] == 0
         assert "OUTPUT_IN_DOUBLEPRECISION" not in hf["Config"].attrs
+        assert "STARFORMATION" not in hf["Config"].attrs
         assert hf["Config"].attrs["IDS_64BIT"] == b""
+        assert hf["Config"].attrs["POSITIONS_IN_64BIT"] == b""
+        assert res["verification"]["coord_max_multiplicity"] == 1
+        assert res["verification"]["coord_duplicate_particles"] == 0
         assert "OriginalParticleIDs" not in hf["PartType1"]
         assert "OriginalParticleIDs" not in hf["PartType2"]
         assert "OriginalParticleIDs" not in hf["PartType4"]
@@ -475,6 +485,20 @@ def test_non_cosmological_and_safety_guards(tmp_path):
     meta_bad = inspect_ramses_output(out_dir)
     with pytest.raises(ValueError, match="DM count mismatch"):
         convert_loaded_dataset(ds, meta_bad, tmp_path / "bad_counts.hdf5")
+
+    # Guard 3: duplicate 3D Coordinates must fail verify_gadget4_snapshot (GADGET-4 tree safety).
+    dup_h5 = tmp_path / "dup_coords.hdf5"
+    bad_pos_fields = dict(fields)
+    x_dup = np.linspace(10.0, 400.0, n)
+    y_dup = np.linspace(20.0, 410.0, n)
+    z_dup = np.linspace(30.0, 420.0, n)
+    x_dup[1], y_dup[1], z_dup[1] = x_dup[0], y_dup[0], z_dup[0]
+    bad_pos_fields[("io", "particle_position_x")] = ds.arr(x_dup, "kpc")
+    bad_pos_fields[("io", "particle_position_y")] = ds.arr(y_dup, "kpc")
+    bad_pos_fields[("io", "particle_position_z")] = ds.arr(z_dup, "kpc")
+    ds._container = _SyntheticContainer(bad_pos_fields)
+    with pytest.raises(AssertionError, match="Duplicate 3D Coordinates"):
+        convert_loaded_dataset(ds, meta, dup_h5, ConversionConfig(verify=True))
 
     # Star-only and DM-only snapshots follow the exact same unconditional offset rule.
     empty = np.array([], dtype=np.int64)

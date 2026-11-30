@@ -165,11 +165,13 @@ def write_config(
     c.attrs["NTYPES"] = np.float64(NTYPES)
     c.attrs["SELFGRAVITY"] = flag
     c.attrs["IDS_64BIT"] = flag
+    c.attrs["POSITIONS_IN_64BIT"] = flag
     c.attrs["FOF_PRIMARY_LINK_TYPES"] = np.float64(2.0)  # 1 << 1 (PartType1)
     if is_periodic:
         c.attrs["PERIODIC"] = flag
     if has_stars:
-        c.attrs["STARFORMATION"] = flag
+        # Do not set STARFORMATION without COOLING (GADGET-4 constants.h:197 rejects it);
+        # PartType4 stars are linked into FOF/Subfind via FOF_SECONDARY_LINK_TYPES=16.
         c.attrs["FOF_SECONDARY_LINK_TYPES"] = np.float64(16.0)  # 1 << 4 (PartType4)
     if has_potential:
         c.attrs["OUTPUT_POTENTIAL"] = flag
@@ -217,10 +219,31 @@ def write_conversion_metadata(
     return g
 
 
+def _max_coordinate_multiplicity(coords: np.ndarray) -> tuple[int, int]:
+    """Return ``(max_multiplicity, n_duplicate_particles)`` for an ``(N, 3)`` array."""
+    n = int(coords.shape[0])
+    if n <= 1:
+        return (n, 0)
+    # Adding 0.0 normalizes -0.0 to +0.0 so bitwise void comparisons match arithmetic equality.
+    contiguous = np.ascontiguousarray(coords + 0.0)
+    row_view = contiguous.view(np.dtype((np.void, contiguous.dtype.itemsize * 3))).ravel()
+    ordered = np.sort(row_view)
+    same = ordered[1:] == ordered[:-1]
+    n_dup_particles = int(np.count_nonzero(same))
+    if n_dup_particles == 0:
+        return (1, 0)
+    change = np.flatnonzero(~same) + 1
+    starts = np.concatenate(([0], change))
+    ends = np.concatenate((change, [n]))
+    max_mult = int((ends - starts).max())
+    return (max_mult, n_dup_particles)
+
+
 def verify_gadget4_snapshot(
     path: str | Path,
     *,
     expected_numpart: list[int] | np.ndarray | None = None,
+    max_coord_multiplicity: int = 1,
 ) -> dict[str, Any]:
     """Validate structural, unit, dtype, and physical invariants of a GADGET-4 HDF5 file."""
     file_path = Path(path)
@@ -283,6 +306,7 @@ def verify_gadget4_snapshot(
                 raise AssertionError(f"Missing '/Parameters' attribute {key!r}")
 
         all_ids: list[np.ndarray] = []
+        all_coords: list[np.ndarray] = []
 
         for ptype in range(NTYPES):
             gname = f"PartType{ptype}"
@@ -387,12 +411,28 @@ def verify_gadget4_snapshot(
                             )
 
             all_ids.append(pids)
+            all_coords.append(np.asarray(coords, dtype=np.float64))
             summary["part_types"][gname] = ptype_info
 
         if all_ids:
             combined_ids = np.concatenate(all_ids)
             if int(np.unique(combined_ids).size) != int(combined_ids.size):
                 raise AssertionError("ParticleIDs are NOT globally unique across PartType groups")
+
+        if all_coords:
+            combined_coords = np.vstack(all_coords)
+            max_mult, n_dup_coords = _max_coordinate_multiplicity(combined_coords)
+            summary["coord_max_multiplicity"] = max_mult
+            summary["coord_duplicate_particles"] = n_dup_coords
+            if max_mult > max_coord_multiplicity:
+                raise AssertionError(
+                    f"Duplicate 3D Coordinates detected across PartType groups: "
+                    f"max_multiplicity={max_mult} (limit={max_coord_multiplicity}), "
+                    f"duplicate_particles={n_dup_coords}."
+                )
+        else:
+            summary["coord_max_multiplicity"] = 0
+            summary["coord_duplicate_particles"] = 0
 
         summary["numpart_total"] = n_tot.tolist()
         summary["mass_table"] = mass_table.tolist()
