@@ -208,11 +208,11 @@ def convert_loaded_dataset(
         masks.raw_ids[mask_lo],
         masks.raw_ids[mask_star],
     )
-    if resolved_ids.dm_offset > 0:
+    if resolved_ids.star_offset > 0 and n_star > 0:
         logger.info(
-            "Applied automatic DM ParticleID offset +%d to enforce global GADGET-4 uniqueness "
-            "(PartType4 star IDs kept verbatim; OriginalParticleIDs preserved on DM).",
-            resolved_ids.dm_offset,
+            "Applied star ParticleID offset +%d (= max DM ID; DM IDs kept verbatim; "
+            "OriginalParticleIDs preserved on PartType4).",
+            resolved_ids.star_offset,
         )
 
     out_path = Path(output_path).expanduser().resolve()
@@ -243,12 +243,12 @@ def convert_loaded_dataset(
                     compression_level=cfg.compression_level,
                 )
 
-            # 4a. ParticleIDs (+ OriginalParticleIDs when offset was applied).
+            # 4a. ParticleIDs (+ OriginalParticleIDs on PartType4 when star_offset > 0).
             id_arrays = {1: resolved_ids.dm_hi, 2: resolved_ids.dm_lo, 4: resolved_ids.stars}
             orig_arrays = {
-                1: resolved_ids.dm_hi_original,
-                2: resolved_ids.dm_lo_original,
-                4: None,
+                1: None,
+                2: None,
+                4: resolved_ids.stars_original,
             }
             for ptype, _ in active_specs:
                 _write(groups[ptype], "ParticleIDs", id_arrays[ptype])
@@ -457,6 +457,7 @@ def convert_loaded_dataset(
         "time": cosmo.a if cosmo.is_cosmo else cosmo.time_gyr,
         "redshift": cosmo.redshift,
         "dm_id_offset": resolved_ids.dm_offset,
+        "star_id_offset": resolved_ids.star_offset,
     }
     if cfg.verify:
         result["verification"] = verify_gadget4_snapshot(out_path, expected_numpart=numpart)

@@ -15,6 +15,7 @@ from yt.utilities.cosmology import Cosmology
 from ramses_to_gadget4.cli import main as cli_main
 from ramses_to_gadget4.converter import ConversionConfig, convert_loaded_dataset
 from ramses_to_gadget4.gadget4 import verify_gadget4_snapshot
+from ramses_to_gadget4.ids import resolve_unique_ids
 from ramses_to_gadget4.ramses import (
     VINTERGATAN_EXTRA_FIELDS,
     configure_yt_ramses_particles,
@@ -135,8 +136,14 @@ def _make_vintergatan_fixture(tmp_path: Path):
     cosmo = Cosmology(hubble_constant=h, omega_matter=0.3139, omega_lambda=0.6861)
     rng = np.random.default_rng(42)
 
-    # Deliberately overlap star IDs (1..n_star) with DM IDs (1..n_dm), matching VINTERGATAN.
-    dm_ids = np.arange(1, n_dm + 1, dtype=np.int64)
+    # Deliberately overlap star IDs (1..n_star) with DM IDs (0..n_dm-1), matching VINTERGATAN
+    # (where boundary DM includes id=0 and zoom levels have non-contiguous ID ranges).
+    dm_ids = np.concatenate(
+        [
+            np.arange(1000, 1000 + n_hi, dtype=np.int64),
+            np.arange(0, n_lo1 + n_lo2, dtype=np.int64),
+        ]
+    )
     star_ids = np.arange(1, n_star + 1, dtype=np.int64)
     ids = np.concatenate([dm_ids, star_ids])
 
@@ -260,8 +267,10 @@ def test_vintergatan_full_pipeline_and_yt_roundtrip(tmp_path):
 
     hdf5_out = tmp_path / "snapshot_00060.hdf5"
     res = convert_loaded_dataset(ds, meta, hdf5_out, ConversionConfig(verify=True))
+    expected_star_offset = 1000 + truth["n_hi"] - 1
     assert res["numpart"] == [0, truth["n_hi"], truth["n_lo"], 0, truth["n_star"], 0]
-    assert res["dm_id_offset"] == 10**12
+    assert res["dm_id_offset"] == 0
+    assert res["star_id_offset"] == expected_star_offset
     assert res["box_size"] == pytest.approx(truth["box_ckpc_h"], rel=1e-5)
 
     with h5py.File(hdf5_out, "r") as hf:
@@ -271,16 +280,28 @@ def test_vintergatan_full_pipeline_and_yt_roundtrip(tmp_path):
         assert mtab[2] == 0.0 and "Masses" in hf["PartType2"]
         assert mtab[4] == 0.0 and "Masses" in hf["PartType4"]
 
-        # Default precision is float32; IDs are uint64 with DM offset and verbatim star IDs.
+        # Default precision is float32; DM IDs verbatim, stars shifted unconditionally by max(DM).
         assert hf["PartType1/Coordinates"].dtype == np.float32
         assert hf["Header"].attrs["Flag_DoublePrecision"] == 0
         assert "OUTPUT_IN_DOUBLEPRECISION" not in hf["Config"].attrs
         assert hf["Config"].attrs["IDS_64BIT"] == b""
+        assert "OriginalParticleIDs" not in hf["PartType1"]
+        assert "OriginalParticleIDs" not in hf["PartType2"]
         np.testing.assert_array_equal(
-            hf["PartType4/ParticleIDs"][:], np.arange(1, truth["n_star"] + 1, dtype=np.uint64)
+            hf["PartType1/ParticleIDs"][:],
+            np.arange(1000, 1000 + truth["n_hi"], dtype=np.uint64),
         )
         np.testing.assert_array_equal(
-            hf["PartType1/OriginalParticleIDs"][:], np.arange(1, truth["n_hi"] + 1, dtype=np.int64)
+            hf["PartType2/ParticleIDs"][:],
+            np.arange(0, truth["n_lo"], dtype=np.uint64),
+        )
+        np.testing.assert_array_equal(
+            hf["PartType4/ParticleIDs"][:],
+            np.arange(1, truth["n_star"] + 1, dtype=np.uint64) + np.uint64(expected_star_offset),
+        )
+        np.testing.assert_array_equal(
+            hf["PartType4/OriginalParticleIDs"][:],
+            np.arange(1, truth["n_star"] + 1, dtype=np.int64),
         )
 
         # Verify physics: velocity / sqrt(a), Potential = a * Phi_phys, a_form, Z, and extras.
@@ -387,6 +408,7 @@ def test_modern_family_uniform_dm_double_precision_and_gzip(tmp_path):
     res = convert_loaded_dataset(ds, meta, out_h5, cfg)
     assert res["numpart"] == [0, 12, 0, 0, 6, 0]
     assert res["dm_id_offset"] == 0
+    assert res["star_id_offset"] == 111
 
     with h5py.File(out_h5, "r") as hf:
         assert "PartType2" not in hf
@@ -395,6 +417,14 @@ def test_modern_family_uniform_dm_double_precision_and_gzip(tmp_path):
         assert hf["PartType1/Coordinates"].compression == "gzip"
         assert hf["PartType1/Coordinates"].shuffle is True
         assert "OriginalParticleIDs" not in hf["PartType1"]
+        np.testing.assert_array_equal(
+            hf["PartType4/ParticleIDs"][:],
+            np.arange(112, 118, dtype=np.uint64) + np.uint64(111),
+        )
+        np.testing.assert_array_equal(
+            hf["PartType4/OriginalParticleIDs"][:],
+            np.arange(112, 118, dtype=np.int64),
+        )
         assert "OUTPUT_IN_DOUBLEPRECISION" in hf["Config"].attrs
         assert hf["Header"].attrs["Flag_DoublePrecision"] == 1
         np.testing.assert_allclose(hf["PartType4/Metallicity"][:], 0.015)
@@ -447,6 +477,15 @@ def test_non_cosmological_and_safety_guards(tmp_path):
     meta_bad = inspect_ramses_output(out_dir)
     with pytest.raises(ValueError, match="DM count mismatch"):
         convert_loaded_dataset(ds, meta_bad, tmp_path / "bad_counts.hdf5")
+
+    # Star-only and DM-only snapshots follow the exact same unconditional offset rule.
+    empty = np.array([], dtype=np.int64)
+    dm_only = resolve_unique_ids(np.array([5, 10]), np.array([0, 2]), empty)
+    assert dm_only.dm_offset == 0 and dm_only.star_offset == 10 and dm_only.stars_original is None
+    star_only = resolve_unique_ids(empty, empty, np.array([1, 2, 3]))
+    assert star_only.dm_offset == 0 and star_only.star_offset == 0
+    assert star_only.stars_original is None
+    np.testing.assert_array_equal(star_only.stars, np.array([1, 2, 3], dtype=np.uint64))
 
 
 def test_cli_single_and_batch_modes(tmp_path, monkeypatch):
