@@ -211,7 +211,7 @@ def convert_loaded_dataset(
     if resolved_ids.star_offset > 0 and n_star > 0:
         logger.info(
             "Applied star ParticleID offset +%d (= max DM ID; DM IDs kept verbatim; "
-            "OriginalParticleIDs preserved on PartType4).",
+            "recover raw star IDs via PartType4/ParticleIDs - ParticleIDOffset_Stars).",
             resolved_ids.star_offset,
         )
 
@@ -243,17 +243,10 @@ def convert_loaded_dataset(
                     compression_level=cfg.compression_level,
                 )
 
-            # 4a. ParticleIDs (+ OriginalParticleIDs on PartType4 when star_offset > 0).
+            # 4a. ParticleIDs (offset documented in /ConversionMetadata).
             id_arrays = {1: resolved_ids.dm_hi, 2: resolved_ids.dm_lo, 4: resolved_ids.stars}
-            orig_arrays = {
-                1: None,
-                2: None,
-                4: resolved_ids.stars_original,
-            }
             for ptype, _ in active_specs:
                 _write(groups[ptype], "ParticleIDs", id_arrays[ptype])
-                if orig_arrays[ptype] is not None:
-                    _write(groups[ptype], "OriginalParticleIDs", orig_arrays[ptype])
 
             # 4b. Masses (strictly following GADGET-4 MassTable mutual exclusion).
             for ptype, mask in active_specs:

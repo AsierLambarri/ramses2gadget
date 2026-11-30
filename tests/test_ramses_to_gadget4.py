@@ -287,6 +287,9 @@ def test_vintergatan_full_pipeline_and_yt_roundtrip(tmp_path):
         assert hf["Config"].attrs["IDS_64BIT"] == b""
         assert "OriginalParticleIDs" not in hf["PartType1"]
         assert "OriginalParticleIDs" not in hf["PartType2"]
+        assert "OriginalParticleIDs" not in hf["PartType4"]
+        assert int(hf["ConversionMetadata"].attrs["ParticleIDOffset_DM"]) == 0
+        assert int(hf["ConversionMetadata"].attrs["ParticleIDOffset_Stars"]) == expected_star_offset
         np.testing.assert_array_equal(
             hf["PartType1/ParticleIDs"][:],
             np.arange(1000, 1000 + truth["n_hi"], dtype=np.uint64),
@@ -295,13 +298,10 @@ def test_vintergatan_full_pipeline_and_yt_roundtrip(tmp_path):
             hf["PartType2/ParticleIDs"][:],
             np.arange(0, truth["n_lo"], dtype=np.uint64),
         )
+        star_off = hf["ConversionMetadata"].attrs["ParticleIDOffset_Stars"]
         np.testing.assert_array_equal(
-            hf["PartType4/ParticleIDs"][:],
-            np.arange(1, truth["n_star"] + 1, dtype=np.uint64) + np.uint64(expected_star_offset),
-        )
-        np.testing.assert_array_equal(
-            hf["PartType4/OriginalParticleIDs"][:],
-            np.arange(1, truth["n_star"] + 1, dtype=np.int64),
+            hf["PartType4/ParticleIDs"][:] - star_off,
+            np.arange(1, truth["n_star"] + 1, dtype=np.uint64),
         )
 
         # Verify physics: velocity / sqrt(a), Potential = a * Phi_phys, a_form, Z, and extras.
@@ -417,13 +417,11 @@ def test_modern_family_uniform_dm_double_precision_and_gzip(tmp_path):
         assert hf["PartType1/Coordinates"].compression == "gzip"
         assert hf["PartType1/Coordinates"].shuffle is True
         assert "OriginalParticleIDs" not in hf["PartType1"]
+        assert "OriginalParticleIDs" not in hf["PartType4"]
+        assert int(hf["ConversionMetadata"].attrs["ParticleIDOffset_Stars"]) == 111
         np.testing.assert_array_equal(
             hf["PartType4/ParticleIDs"][:],
             np.arange(112, 118, dtype=np.uint64) + np.uint64(111),
-        )
-        np.testing.assert_array_equal(
-            hf["PartType4/OriginalParticleIDs"][:],
-            np.arange(112, 118, dtype=np.int64),
         )
         assert "OUTPUT_IN_DOUBLEPRECISION" in hf["Config"].attrs
         assert hf["Header"].attrs["Flag_DoublePrecision"] == 1
@@ -481,10 +479,9 @@ def test_non_cosmological_and_safety_guards(tmp_path):
     # Star-only and DM-only snapshots follow the exact same unconditional offset rule.
     empty = np.array([], dtype=np.int64)
     dm_only = resolve_unique_ids(np.array([5, 10]), np.array([0, 2]), empty)
-    assert dm_only.dm_offset == 0 and dm_only.star_offset == 10 and dm_only.stars_original is None
+    assert dm_only.dm_offset == 0 and dm_only.star_offset == 10
     star_only = resolve_unique_ids(empty, empty, np.array([1, 2, 3]))
     assert star_only.dm_offset == 0 and star_only.star_offset == 0
-    assert star_only.stars_original is None
     np.testing.assert_array_equal(star_only.stars, np.array([1, 2, 3], dtype=np.uint64))
 
 

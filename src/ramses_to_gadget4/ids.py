@@ -13,8 +13,8 @@ snapshot-invariant behavior for DM-only, star-only, and DM+star snapshots:
 - ``PartType4/ParticleIDs`` is shifted unconditionally by
   ``star_offset = max(dm_ids)`` (or ``0`` when there are no DM particles),
   placing stars strictly above the DM ID range ``[max(dm_ids) + 1, ...]``.
-- Raw RAMSES star IDs are preserved in ``PartType4/OriginalParticleIDs``
-  (``int64``) whenever ``star_offset > 0``.
+- ``ParticleIDOffset_Stars`` is recorded in ``/ConversionMetadata`` so raw
+  RAMSES star IDs can be recovered as ``original_ids = ids - star_offset``.
 """
 
 from __future__ import annotations
@@ -26,14 +26,13 @@ import numpy as np
 
 @dataclass(frozen=True, slots=True)
 class ResolvedIDs:
-    """Globally unique ``uint64`` IDs and optional original RAMSES star IDs."""
+    """Globally unique ``uint64`` IDs and offsets recorded in ``/ConversionMetadata``."""
 
     dm_hi: np.ndarray
     dm_lo: np.ndarray
     stars: np.ndarray
     dm_offset: int
     star_offset: int
-    stars_original: np.ndarray | None
 
 
 def _has_duplicates(arr: np.ndarray) -> bool:
@@ -85,5 +84,4 @@ def resolve_unique_ids(
         stars=stars_u64,
         dm_offset=0,
         star_offset=star_offset,
-        stars_original=star_i64 if (star_offset > 0 and star_i64.size > 0) else None,
     )
