@@ -44,7 +44,12 @@ ramses-to-gadget4 /path/to/output_00180 /path/to/output_00185 \
     --out-dir ./gadget4_snaps --compression gzip --verify
 ```
 
-Run `ramses-to-gadget4 --help` for all options (`--highres-dm-only`, `--length-unit`, `--double-precision`, `--write-parttype1-masses`, `--id-dtype`, `--no-strict-counts`).
+Run `ramses-to-gadget4 --help` for all options (`--highres-dm-only`, `--tng`, `--auriga`, `--length-unit`, `--double-precision`, `--write-parttype1-masses`, `--id-dtype`, `--no-strict-counts`).
+
+### AREPO / IllustrisTNG / Auriga Compatibility
+
+- **`--tng`**: writes IllustrisTNG / AREPO-GFM stellar dataset names (`GFM_StellarFormationTime`, `GFM_Metallicity`, `GFM_InitialMass`), mirrors base unit attributes onto `/Header`, and sets `VORONOI` in `/Config` (default `kpc/h`).
+- **`--auriga`**: same AREPO-GFM conventions with Auriga's default **`Mpc/h`** length unit (`Hubble = 100.0`; overridable with `--length-unit kpc`). Both modes dispatch cleanly to `yt`'s `ArepoHDF5Dataset`.
 
 ---
 

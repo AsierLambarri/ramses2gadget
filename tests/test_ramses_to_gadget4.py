@@ -542,3 +542,83 @@ def test_cli_single_and_batch_modes(tmp_path, monkeypatch):
     assert ds_hr.particle_type_counts["PartType1"] == 30
     assert ds_hr.particle_type_counts["PartType2"] == 0
     assert ds_hr.particle_type_counts["PartType4"] == 15
+
+
+def test_tng_and_auriga_schema_flags_and_yt_arepo_roundtrip(tmp_path, monkeypatch):
+    """--tng and --auriga emit AREPO-GFM star fields, /Header units, and load via yt Arepo."""
+    out_dir, ds, truth = _make_vintergatan_fixture(tmp_path)
+    monkeypatch.setattr("ramses_to_gadget4.converter.load_ramses_dataset", lambda _meta: ds)
+
+    # 1. --tng: kpc/h default + GFM_* star dataset names + VORONOI + /Header unit attrs.
+    tng_out = tmp_path / "snap_tng.hdf5"
+    assert cli_main([str(out_dir), "-o", str(tng_out), "--tng", "--verify"]) == 0
+    with h5py.File(tng_out, "r") as hf:
+        assert hf["ConversionMetadata"].attrs["OutputSchema"] == "tng"
+        assert hf["Config"].attrs["VORONOI"] == b""
+        assert hf["Header"].attrs["UnitLength_in_cm"] == pytest.approx(3.085678e21)
+        assert hf["Header"].attrs["BoxSize"] == pytest.approx(truth["box_ckpc_h"], rel=1e-5)
+        assert hf["Parameters"].attrs["Hubble"] == pytest.approx(0.1, rel=1e-5)
+        assert {
+            "GFM_StellarFormationTime",
+            "GFM_Metallicity",
+            "GFM_InitialMass",
+        } <= set(hf["PartType4"].keys())
+        assert "StellarFormationTime" not in hf["PartType4"]
+        assert "Metallicity" not in hf["PartType4"]
+        assert "InitialMass" not in hf["PartType4"]
+
+    ds_tng = yt.load(str(tng_out))
+    assert ds_tng.dataset_type == "arepo_hdf5"
+    ad_tng = ds_tng.all_data()
+    np.testing.assert_allclose(
+        ad_tng["PartType4", "particle_position"].to("kpc").value,
+        truth["pos_phys_kpc"][45:],
+        rtol=1e-5,
+    )
+    expected_z = ASPLUND_O_COEFF * truth["ox_star"] + ASPLUND_FE_COEFF * truth["fe_star"]
+    np.testing.assert_allclose(ad_tng["PartType4", "metallicity"].value, expected_z, rtol=1e-5)
+
+    # 2. --auriga: Mpc/h default (Hubble=100) + GFM_* names; yt auto-reads Mpc/h with no unit_base.
+    auriga_out = tmp_path / "snap_auriga.hdf5"
+    assert cli_main([str(out_dir), "-o", str(auriga_out), "--auriga", "--verify"]) == 0
+    with h5py.File(auriga_out, "r") as hf:
+        assert hf["ConversionMetadata"].attrs["OutputSchema"] == "auriga"
+        assert hf["Config"].attrs["VORONOI"] == b""
+        assert hf["Header"].attrs["UnitLength_in_cm"] == pytest.approx(3.085678e24)
+        assert hf["Header"].attrs["BoxSize"] == pytest.approx(
+            truth["box_ckpc_h"] / 1000.0, rel=1e-5
+        )
+        assert hf["Parameters"].attrs["Hubble"] == pytest.approx(100.0, rel=1e-5)
+        assert {
+            "GFM_StellarFormationTime",
+            "GFM_Metallicity",
+            "GFM_InitialMass",
+        } <= set(hf["PartType4"].keys())
+
+    ds_aur = yt.load(str(auriga_out))
+    assert ds_aur.dataset_type == "arepo_hdf5"
+    ad_aur = ds_aur.all_data()
+    np.testing.assert_allclose(
+        ad_aur["PartType4", "particle_position"].to("kpc").value,
+        truth["pos_phys_kpc"][45:],
+        rtol=1e-5,
+    )
+    # ArepoHDF5Dataset reads UnitMass_in_g=1.989e43 directly from /Header, which differs
+    # from unyt's IAU Msun (1.988416e33 g) by 2.94e-4.
+    np.testing.assert_allclose(
+        ad_aur["PartType4", "particle_mass"].to("Msun").value,
+        truth["masses_msun"][45:],
+        rtol=5e-4,
+    )
+
+    # 3. Explicit --length-unit kpc overrides --auriga's Mpc default.
+    auriga_kpc = tmp_path / "snap_auriga_kpc.hdf5"
+    assert (
+        cli_main(
+            [str(out_dir), "-o", str(auriga_kpc), "--auriga", "--length-unit", "kpc", "--verify"]
+        )
+        == 0
+    )
+    with h5py.File(auriga_kpc, "r") as hf:
+        assert hf["Header"].attrs["UnitLength_in_cm"] == pytest.approx(3.085678e21)
+        assert hf["Header"].attrs["BoxSize"] == pytest.approx(truth["box_ckpc_h"], rel=1e-5)
