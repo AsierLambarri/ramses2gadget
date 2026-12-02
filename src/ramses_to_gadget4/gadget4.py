@@ -188,6 +188,8 @@ def write_conversion_metadata(
     resolved_ids: ResolvedIDs,
     dm_split: DMResolutionSplit,
     classification_source: str,
+    highres_dm_only: bool = False,
+    omitted_lowres_dm: int = 0,
 ) -> h5py.Group:
     """Write provenance metadata under ``/ConversionMetadata``."""
     g = hf.create_group("ConversionMetadata")
@@ -200,21 +202,28 @@ def write_conversion_metadata(
     g.attrs["HasPartDescriptor"] = np.int32(1 if meta.has_part_descriptor else 0)
     g.attrs["HasBirthFiles"] = np.int32(1 if meta.has_birth_files else 0)
     g.attrs["ClassificationSource"] = classification_source
+    g.attrs["HighResDMOnly"] = np.int32(1 if highres_dm_only else 0)
+    g.attrs["OmittedLowResDMCount"] = np.uint64(omitted_lowres_dm)
     g.attrs["ParticleIDOffset_DM"] = np.uint64(resolved_ids.dm_offset)
     g.attrs["ParticleIDOffset_Stars"] = np.uint64(resolved_ids.star_offset)
     if meta.compilation_info:
         for k, v in meta.compilation_info.items():
             attr_key = "Ramses_" + k.replace(" ", "_")
             g.attrs[attr_key] = str(v)
-    if dm_split.levels:
+    written_levels = (
+        [lvl for lvl in dm_split.levels if lvl.part_type != 2]
+        if highres_dm_only
+        else list(dm_split.levels)
+    )
+    if written_levels:
         g.attrs["DMMassLevels_Msun"] = np.array(
-            [lvl.mass_msun for lvl in dm_split.levels], dtype=np.float64
+            [lvl.mass_msun for lvl in written_levels], dtype=np.float64
         )
         g.attrs["DMCountsPerLevel"] = np.array(
-            [lvl.count for lvl in dm_split.levels], dtype=np.uint64
+            [lvl.count for lvl in written_levels], dtype=np.uint64
         )
         g.attrs["DMPartTypePerLevel"] = np.array(
-            [lvl.part_type for lvl in dm_split.levels], dtype=np.int32
+            [lvl.part_type for lvl in written_levels], dtype=np.int32
         )
     return g
 

@@ -79,6 +79,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--highres-dm-only",
+        action="store_true",
+        help=(
+            "Write only high-resolution dark matter (PartType1) and stars (PartType4), "
+            "omitting low-resolution boundary dark matter (PartType2)."
+        ),
+    )
+    parser.add_argument(
         "--no-strict-counts",
         action="store_true",
         help="Warn instead of failing if classified DM/star counts differ from header_*.txt.",
@@ -123,6 +131,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         compression_level=args.compression_level,
         id_dtype=args.id_dtype,
         write_parttype1_masses=args.write_parttype1_masses,
+        highres_dm_only=args.highres_dm_only,
         strict_counts=not args.no_strict_counts,
         verify=args.verify,
     )

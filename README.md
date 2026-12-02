@@ -44,7 +44,7 @@ ramses-to-gadget4 /path/to/output_00180 /path/to/output_00185 \
     --out-dir ./gadget4_snaps --compression gzip --verify
 ```
 
-Run `ramses-to-gadget4 --help` for all options (`--length-unit`, `--double-precision`, `--write-parttype1-masses`, `--id-dtype`, `--no-strict-counts`).
+Run `ramses-to-gadget4 --help` for all options (`--highres-dm-only`, `--length-unit`, `--double-precision`, `--write-parttype1-masses`, `--id-dtype`, `--no-strict-counts`).
 
 ---
 

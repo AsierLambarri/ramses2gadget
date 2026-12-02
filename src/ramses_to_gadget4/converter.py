@@ -78,6 +78,7 @@ class ConversionConfig:
     compression_level: int = 4
     id_dtype: str = "auto"
     write_parttype1_masses: bool = False
+    highres_dm_only: bool = False
     strict_counts: bool = True
     extra_particle_fields: list[tuple[str, str]] | None = None
     verify: bool = False
@@ -176,23 +177,40 @@ def convert_loaded_dataset(
     mask_hi = np.zeros(n_total_io, dtype=bool)
     mask_lo = np.zeros(n_total_io, dtype=bool)
     mask_hi[dm_indices[dm_split.is_hi_in_dm]] = True
-    mask_lo[dm_indices[dm_split.is_lo_in_dm]] = True
+    omitted_lo_dm = 0
+    if cfg.highres_dm_only:
+        omitted_lo_dm = int(np.count_nonzero(dm_split.is_lo_in_dm))
+    else:
+        mask_lo[dm_indices[dm_split.is_lo_in_dm]] = True
     mask_star = masks.is_star
 
     n_hi = int(np.count_nonzero(mask_hi))
     n_lo = int(np.count_nonzero(mask_lo))
     n_star = int(np.count_nonzero(mask_star))
     numpart = [0, n_hi, n_lo, 0, n_star, 0]
-    mass_table = [0.0, dm_split.mass_table_hi, dm_split.mass_table_lo, 0.0, 0.0, 0.0]
+    mass_table = [
+        0.0,
+        dm_split.mass_table_hi,
+        0.0 if cfg.highres_dm_only else dm_split.mass_table_lo,
+        0.0,
+        0.0,
+        0.0,
+    ]
 
     for lvl in dm_split.levels:
+        omitted_tag = (
+            " (omitted: --highres-dm-only)"
+            if (cfg.highres_dm_only and lvl.part_type == 2)
+            else ""
+        )
         logger.info(
-            "DM level -> PartType%d: N=%d, M=%.4e Msun (levelp=%s..%s)",
+            "DM level -> PartType%d: N=%d, M=%.4e Msun (levelp=%s..%s)%s",
             lvl.part_type,
             lvl.count,
             lvl.mass_msun,
             lvl.level_min,
             lvl.level_max,
+            omitted_tag,
         )
     logger.info(
         "Particle summary: PartType1 (hi-res DM)=%d, "
@@ -434,6 +452,8 @@ def convert_loaded_dataset(
                 resolved_ids=resolved_ids,
                 dm_split=dm_split,
                 classification_source=masks.classification_source,
+                highres_dm_only=cfg.highres_dm_only,
+                omitted_lowres_dm=omitted_lo_dm,
             )
 
         os.replace(tmp_path, out_path)
@@ -451,6 +471,8 @@ def convert_loaded_dataset(
         "redshift": cosmo.redshift,
         "dm_id_offset": resolved_ids.dm_offset,
         "star_id_offset": resolved_ids.star_offset,
+        "highres_dm_only": cfg.highres_dm_only,
+        "omitted_lowres_dm": omitted_lo_dm,
     }
     if cfg.verify:
         result["verification"] = verify_gadget4_snapshot(out_path, expected_numpart=numpart)

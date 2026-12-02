@@ -521,3 +521,24 @@ def test_cli_single_and_batch_modes(tmp_path, monkeypatch):
     batch_dir = tmp_path / "batch_out"
     assert cli_main([str(out_dir), "--out-dir", str(batch_dir), "--verify"]) == 0
     assert (batch_dir / "snapshot_00060.hdf5").is_file()
+
+    # High-res DM only (+ stars): omits PartType2 cleanly and passes verification + yt.load().
+    hr_out = tmp_path / "highres_only.hdf5"
+    assert cli_main([str(out_dir), "-o", str(hr_out), "--highres-dm-only", "--verify"]) == 0
+    v_hr = verify_gadget4_snapshot(hr_out)
+    assert v_hr["numpart_total"] == [0, 30, 0, 0, 15, 0]
+    with h5py.File(hr_out, "r") as hf:
+        assert "PartType2" not in hf
+        assert hf["Header"].attrs["MassTable"][1] > 0.0
+        assert hf["Header"].attrs["MassTable"][2] == 0.0
+        assert int(hf["ConversionMetadata"].attrs["HighResDMOnly"]) == 1
+        assert int(hf["ConversionMetadata"].attrs["OmittedLowResDMCount"]) == 15
+        assert int(hf["ConversionMetadata"].attrs["ParticleIDOffset_Stars"]) == 1029
+        np.testing.assert_array_equal(
+            hf["ConversionMetadata"].attrs["DMCountsPerLevel"], np.array([30], dtype=np.uint64)
+        )
+    ds_hr = yt.load(str(hr_out))
+    assert ds_hr.dataset_type == "gadget_hdf5"
+    assert ds_hr.particle_type_counts["PartType1"] == 30
+    assert ds_hr.particle_type_counts["PartType2"] == 0
+    assert ds_hr.particle_type_counts["PartType4"] == 15
