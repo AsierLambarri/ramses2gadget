@@ -35,11 +35,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--out-dir",
         help="Output directory for batch conversion (writes snapshot_XXXXX.hdf5 per input).",
     )
+    schema_group = parser.add_mutually_exclusive_group()
+    schema_group.add_argument(
+        "--tng",
+        action="store_true",
+        help=(
+            "Use IllustrisTNG / AREPO-GFM conventions: GFM_StellarFormationTime, "
+            "GFM_Metallicity, GFM_InitialMass, VORONOI in /Config, unit attrs in /Header "
+            "(default length unit: kpc/h)."
+        ),
+    )
+    schema_group.add_argument(
+        "--auriga",
+        action="store_true",
+        help=(
+            "Use Auriga / AREPO-GFM conventions: GFM_StellarFormationTime, "
+            "GFM_Metallicity, GFM_InitialMass, VORONOI in /Config, unit attrs in /Header "
+            "(default length unit: Mpc/h)."
+        ),
+    )
     parser.add_argument(
         "--length-unit",
         choices=("kpc", "Mpc"),
-        default="kpc",
-        help="GADGET-4 internal length unit (default: kpc -> 1 kpc/h, Hubble=0.1).",
+        default=None,
+        help=(
+            "GADGET-4 internal length unit "
+            "(default: kpc -> 1 kpc/h, Hubble=0.1; Mpc -> 1 Mpc/h, Hubble=100 under --auriga)."
+        ),
     )
     parser.add_argument(
         "--double-precision",
@@ -124,7 +146,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.output and len(args.inputs) != 1:
         parser.error("-o/--output accepts exactly one input snapshot; use --out-dir for multiple.")
 
+    schema = "tng" if args.tng else ("auriga" if args.auriga else "gadget4")
     cfg = ConversionConfig(
+        schema=schema,
         length_unit=args.length_unit,
         double_precision=args.double_precision,
         compression=args.compression,

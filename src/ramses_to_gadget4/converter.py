@@ -12,6 +12,7 @@ import h5py
 import numpy as np
 
 from ramses_to_gadget4.gadget4 import (
+    get_schema_convention,
     verify_gadget4_snapshot,
     write_config,
     write_conversion_metadata,
@@ -72,7 +73,8 @@ _HANDLED_IO_FIELDS: frozenset[str] = frozenset(
 class ConversionConfig:
     """Configuration for a RAMSES-to-GADGET-4 N-body conversion."""
 
-    length_unit: str = "kpc"
+    schema: str = "gadget4"
+    length_unit: str | None = None
     double_precision: bool = False
     compression: str = "none"
     compression_level: int = 4
@@ -132,7 +134,9 @@ def convert_loaded_dataset(
 ) -> dict[str, Any]:
     """Convert an already-loaded yt RAMSES dataset ``ds`` into a GADGET-4 HDF5 file."""
     cfg = config or ConversionConfig()
-    units = Gadget4Units.from_length_unit(cfg.length_unit)
+    conv = get_schema_convention(cfg.schema)
+    length_unit = cfg.length_unit or conv.default_length_unit
+    units = Gadget4Units.from_length_unit(length_unit)
     unit_specs = gadget4_unit_specs(units)
     out_dtype = cfg.float_dtype
 
@@ -346,7 +350,7 @@ def convert_loaded_dataset(
                         ).astype(out_dtype)
                     else:
                         sft = (bt_s / units.unit_time_in_s).astype(out_dtype)
-                    _write(g_star, "StellarFormationTime", sft)
+                    _write(g_star, conv.star_formation_time_name, sft)
                     _write(g_star, "BirthTimeGyr", bt_gyr.astype(out_dtype))
                     del bt_s, bt_gyr, sft
 
@@ -366,7 +370,7 @@ def convert_loaded_dataset(
                         mask_star
                     ]
                     z_tot = compute_total_metallicity(fe, ox)
-                    _write(g_star, "Metallicity", z_tot.astype(out_dtype))
+                    _write(g_star, conv.metallicity_name, z_tot.astype(out_dtype))
                     _write(g_star, "IronMassFraction", np.maximum(fe, 0.0).astype(out_dtype))
                     _write(g_star, "OxygenMassFraction", np.maximum(ox, 0.0).astype(out_dtype))
                     del fe, ox, z_tot
@@ -374,7 +378,7 @@ def convert_loaded_dataset(
                     z_raw = np.asarray(
                         ad[("io", "particle_metallicity")].value, dtype=np.float64
                     )[mask_star]
-                    _write(g_star, "Metallicity", np.maximum(z_raw, 0.0).astype(out_dtype))
+                    _write(g_star, conv.metallicity_name, np.maximum(z_raw, 0.0).astype(out_dtype))
                     del z_raw
 
                 # Initial stellar mass (mpb / particle_birth_mass).
@@ -387,7 +391,12 @@ def convert_loaded_dataset(
                         units=units,
                         out_dtype=out_dtype,
                     )
-                    _write(g_star, "InitialMass", bm_g4, spec_key="InitialMass")
+                    _write(
+                        g_star,
+                        conv.initial_mass_name,
+                        bm_g4,
+                        spec_key=conv.initial_mass_name,
+                    )
                     del bm_msun, bm_g4
 
                 # Feedback kick variable.
@@ -430,6 +439,7 @@ def convert_loaded_dataset(
                 double_precision=cfg.double_precision,
                 git_commit=meta.compilation_info.get("last commit", ""),
                 git_date=meta.compilation_info.get("compile date", ""),
+                include_unit_attrs=conv.is_arepo_gfm,
             )
             write_parameters(
                 hf,
@@ -444,6 +454,7 @@ def convert_loaded_dataset(
                 has_potential=has_potential,
                 double_precision=cfg.double_precision,
                 is_periodic=True,
+                is_arepo=conv.is_arepo_gfm,
             )
             write_conversion_metadata(
                 hf,
@@ -454,6 +465,7 @@ def convert_loaded_dataset(
                 classification_source=masks.classification_source,
                 highres_dm_only=cfg.highres_dm_only,
                 omitted_lowres_dm=omitted_lo_dm,
+                schema=conv.name,
             )
 
         os.replace(tmp_path, out_path)
@@ -464,6 +476,7 @@ def convert_loaded_dataset(
 
     result: dict[str, Any] = {
         "output_path": str(out_path),
+        "schema": conv.name,
         "numpart": numpart,
         "mass_table": mass_table,
         "box_size": box_size,
