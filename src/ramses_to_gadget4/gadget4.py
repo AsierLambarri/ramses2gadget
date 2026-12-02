@@ -9,6 +9,7 @@ Matches GADGET-4's C++ I/O implementation verbatim:
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,53 @@ from ramses_to_gadget4.units import DatasetUnitSpec, Gadget4Units
 NTYPES: int = 6
 GYR_IN_S: float = 3.15576e16
 CONVERTER_VERSION: str = "0.1.0"
+
+
+@dataclass(frozen=True, slots=True)
+class SchemaConvention:
+    """Output naming and header/config convention for GADGET-4 vs. AREPO-GFM schemas."""
+
+    name: str
+    default_length_unit: str
+    is_arepo_gfm: bool
+    star_formation_time_name: str
+    metallicity_name: str
+    initial_mass_name: str
+
+
+SCHEMAS: dict[str, SchemaConvention] = {
+    "gadget4": SchemaConvention(
+        name="gadget4",
+        default_length_unit="kpc",
+        is_arepo_gfm=False,
+        star_formation_time_name="StellarFormationTime",
+        metallicity_name="Metallicity",
+        initial_mass_name="InitialMass",
+    ),
+    "tng": SchemaConvention(
+        name="tng",
+        default_length_unit="kpc",
+        is_arepo_gfm=True,
+        star_formation_time_name="GFM_StellarFormationTime",
+        metallicity_name="GFM_Metallicity",
+        initial_mass_name="GFM_InitialMass",
+    ),
+    "auriga": SchemaConvention(
+        name="auriga",
+        default_length_unit="Mpc",
+        is_arepo_gfm=True,
+        star_formation_time_name="GFM_StellarFormationTime",
+        metallicity_name="GFM_Metallicity",
+        initial_mass_name="GFM_InitialMass",
+    ),
+}
+
+
+def get_schema_convention(schema: str = "gadget4") -> SchemaConvention:
+    """Return validated output schema convention (``gadget4``, ``tng``, or ``auriga``)."""
+    if schema not in SCHEMAS:
+        raise ValueError(f"Unknown output schema {schema!r}; expected one of {sorted(SCHEMAS)}.")
+    return SCHEMAS[schema]
 
 _REQUIRED_UNIT_ATTRS: tuple[str, ...] = (
     "a_scaling",
@@ -72,6 +120,7 @@ def write_header(
     num_files: int = 1,
     git_commit: str = "",
     git_date: str = "",
+    include_unit_attrs: bool = False,
 ) -> h5py.Group:
     """Write ``/Header`` matching GADGET-4 ``snap_io::write_header_fields``."""
     npart_u64 = np.asarray(numpart, dtype=np.uint64)
@@ -112,6 +161,11 @@ def write_header(
     h.attrs["Flag_Metals"] = np.int32(has_stars)
     h.attrs["Flag_Feedback"] = np.int32(has_stars)
     h.attrs["Flag_DoublePrecision"] = np.int32(1 if double_precision else 0)
+    if include_unit_attrs:
+        # AREPO / TNG / Auriga snapshots also expose base units directly on /Header.
+        h.attrs["UnitLength_in_cm"] = np.float64(units.unit_length_in_cm)
+        h.attrs["UnitMass_in_g"] = np.float64(units.unit_mass_in_g)
+        h.attrs["UnitVelocity_in_cm_per_s"] = np.float64(units.unit_velocity_in_cm_per_s)
 
     return h
 
@@ -153,6 +207,7 @@ def write_config(
     has_potential: bool,
     double_precision: bool,
     is_periodic: bool = True,
+    is_arepo: bool = False,
 ) -> h5py.Group:
     """Write ``/Config`` matching GADGET-4 ``buildsystem/config.py:85-113``.
 
@@ -169,6 +224,9 @@ def write_config(
     c.attrs["FOF_PRIMARY_LINK_TYPES"] = np.float64(2.0)  # 1 << 1 (PartType1)
     if is_periodic:
         c.attrs["PERIODIC"] = flag
+    if is_arepo:
+        # Marks AREPO / TNG / Auriga SnapFormat=3 files (also used by yt ArepoHDF5Dataset).
+        c.attrs["VORONOI"] = flag
     if has_stars:
         # Do not set STARFORMATION without COOLING (GADGET-4 constants.h:197 rejects it);
         # PartType4 stars are linked into FOF/Subfind via FOF_SECONDARY_LINK_TYPES=16.
@@ -190,11 +248,13 @@ def write_conversion_metadata(
     classification_source: str,
     highres_dm_only: bool = False,
     omitted_lowres_dm: int = 0,
+    schema: str = "gadget4",
 ) -> h5py.Group:
     """Write provenance metadata under ``/ConversionMetadata``."""
     g = hf.create_group("ConversionMetadata")
     g.attrs["ConverterPackage"] = "ramses_to_gadget4"
     g.attrs["ConverterVersion"] = CONVERTER_VERSION
+    g.attrs["OutputSchema"] = schema
     g.attrs["SourceCode"] = "RAMSES"
     g.attrs["SourcePath"] = str(meta.info_file)
     g.attrs["RamsesTime_Gyr"] = np.float64(cosmo.time_gyr)
@@ -394,30 +454,39 @@ def verify_gadget4_snapshot(
                 ptype_info["potential_max"] = float(pot.max())
 
             if ptype == 4:
-                if "StellarFormationTime" in grp:
-                    sft = grp["StellarFormationTime"][:]
-                    if sft.shape != (count,) or not np.all(np.isfinite(sft)):
-                        raise AssertionError("PartType4/StellarFormationTime invalid")
-                    if is_cosmo and (float(sft.min()) <= 0.0 or float(sft.max()) > time_val + 1e-6):
-                        raise AssertionError(
-                            f"PartType4/StellarFormationTime out of (0, {time_val}]: "
-                            f"[{float(sft.min())}, {float(sft.max())}]"
-                        )
-                if "Metallicity" in grp:
-                    met = grp["Metallicity"][:]
-                    if met.shape != (count,) or not np.all(np.isfinite(met)) or np.any(met < 0.0):
-                        raise AssertionError(
-                            "PartType4/Metallicity has non-finite or negative values"
-                        )
-                if "InitialMass" in grp:
-                    imass = grp["InitialMass"][:]
-                    if imass.shape != (count,) or not np.all(np.isfinite(imass)):
-                        raise AssertionError("PartType4/InitialMass invalid")
-                    for attr in _REQUIRED_UNIT_ATTRS:
-                        if attr not in grp["InitialMass"].attrs:
+                for sft_name in ("StellarFormationTime", "GFM_StellarFormationTime"):
+                    if sft_name in grp:
+                        sft = grp[sft_name][:]
+                        if sft.shape != (count,) or not np.all(np.isfinite(sft)):
+                            raise AssertionError(f"PartType4/{sft_name} invalid")
+                        if is_cosmo and (
+                            float(sft.min()) <= 0.0 or float(sft.max()) > time_val + 1e-6
+                        ):
                             raise AssertionError(
-                                f"Missing unit attr {attr!r} on PartType4/InitialMass"
+                                f"PartType4/{sft_name} out of (0, {time_val}]: "
+                                f"[{float(sft.min())}, {float(sft.max())}]"
                             )
+                for met_name in ("Metallicity", "GFM_Metallicity"):
+                    if met_name in grp:
+                        met = grp[met_name][:]
+                        if (
+                            met.shape != (count,)
+                            or not np.all(np.isfinite(met))
+                            or np.any(met < 0.0)
+                        ):
+                            raise AssertionError(
+                                f"PartType4/{met_name} has non-finite or negative values"
+                            )
+                for im_name in ("InitialMass", "GFM_InitialMass"):
+                    if im_name in grp:
+                        imass = grp[im_name][:]
+                        if imass.shape != (count,) or not np.all(np.isfinite(imass)):
+                            raise AssertionError(f"PartType4/{im_name} invalid")
+                        for attr in _REQUIRED_UNIT_ATTRS:
+                            if attr not in grp[im_name].attrs:
+                                raise AssertionError(
+                                    f"Missing unit attr {attr!r} on PartType4/{im_name}"
+                                )
 
             all_ids.append(pids)
             all_coords.append(np.asarray(coords, dtype=np.float64))

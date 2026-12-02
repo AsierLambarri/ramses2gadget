@@ -137,6 +137,14 @@ def gadget4_unit_specs(units: Gadget4Units) -> dict[str, DatasetUnitSpec]:
             velocity_scaling=0.0,
             to_cgs=units.unit_mass_in_g,
         ),
+        "GFM_InitialMass": DatasetUnitSpec(
+            a_scaling=0.0,
+            h_scaling=-1.0,
+            length_scaling=0.0,
+            mass_scaling=1.0,
+            velocity_scaling=0.0,
+            to_cgs=units.unit_mass_in_g,
+        ),
         "Potential": DatasetUnitSpec(
             a_scaling=-1.0,
             h_scaling=0.0,
