@@ -468,6 +468,10 @@ def convert_loaded_dataset(
                 schema=conv.name,
             )
 
+        verification: dict[str, Any] | None = None
+        if cfg.verify:
+            verification = verify_gadget4_snapshot(tmp_path, expected_numpart=numpart)
+            verification["path"] = str(out_path)
         os.replace(tmp_path, out_path)
     except Exception:
         if tmp_path.exists():
@@ -487,8 +491,8 @@ def convert_loaded_dataset(
         "highres_dm_only": cfg.highres_dm_only,
         "omitted_lowres_dm": omitted_lo_dm,
     }
-    if cfg.verify:
-        result["verification"] = verify_gadget4_snapshot(out_path, expected_numpart=numpart)
+    if verification is not None:
+        result["verification"] = verification
     return result
 
 

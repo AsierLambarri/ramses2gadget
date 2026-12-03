@@ -33,7 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     out_group.add_argument(
         "--out-dir",
-        help="Output directory for batch conversion (writes snapshot_XXXXX.hdf5 per input).",
+        help="Output directory for batch conversion (writes snapshot_XXX.hdf5 per input).",
     )
     schema_group = parser.add_mutually_exclusive_group()
     schema_group.add_argument(
@@ -130,7 +130,7 @@ def build_parser() -> argparse.ArgumentParser:
 def _default_output_name(input_path: str) -> str:
     meta = inspect_ramses_output(input_path)
     if meta.snapshot_number is not None:
-        return f"snapshot_{meta.snapshot_number:05d}.hdf5"
+        return f"snapshot_{meta.snapshot_number:03d}.hdf5"
     return f"snapshot_{meta.output_dir.name}.hdf5"
 
 

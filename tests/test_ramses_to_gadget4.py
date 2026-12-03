@@ -520,7 +520,7 @@ def test_cli_single_and_batch_modes(tmp_path, monkeypatch):
 
     batch_dir = tmp_path / "batch_out"
     assert cli_main([str(out_dir), "--out-dir", str(batch_dir), "--verify"]) == 0
-    assert (batch_dir / "snapshot_00060.hdf5").is_file()
+    assert (batch_dir / "snapshot_060.hdf5").is_file()
 
     # High-res DM only (+ stars): omits PartType2 cleanly and passes verification + yt.load().
     hr_out = tmp_path / "highres_only.hdf5"
