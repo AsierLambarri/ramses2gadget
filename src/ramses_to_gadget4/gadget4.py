@@ -196,7 +196,7 @@ def write_parameters(
     p.attrs["ICFormat"] = np.int32(3)
     p.attrs["NumFilesPerSnapshot"] = np.int32(num_files)
     p.attrs["SnapshotFileBase"] = str(snapshot_file_base)
-    p.attrs["TimeMax"] = np.float64(1.0)
+    p.attrs["TimeMax"] = np.float64(max(1.0, cosmo.a) if cosmo.is_cosmo else 1.0)
     return p
 
 
@@ -355,7 +355,8 @@ def verify_gadget4_snapshot(
         box_size = float(h_attrs["BoxSize"])
 
         if is_cosmo:
-            if not (0.0 < time_val <= 1.0 + 1e-6):
+            # Allow slight RAMSES final-timestep overshoot past a=1.0 (e.g. a=1.00002 at z~0).
+            if not (0.0 < time_val <= 1.01):
                 raise AssertionError(f"Cosmological Header/Time (a) out of range: {time_val}")
             expected_z = 1.0 / time_val - 1.0
             if abs(redshift - expected_z) > 1e-5 * max(1.0, abs(expected_z)):
